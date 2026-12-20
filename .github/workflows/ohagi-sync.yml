@@ -1,0 +1,55 @@
+# おはぎ婆の毎朝の数字を取り、非公開の保管場所 meishiki-kanri-gas に書く。
+# この保管場所は公開（GitHubの機械が無料で動くため）。数字は非公開側にだけ書き、記録には「成功／失敗」だけを出す。
+name: ohagi-sync
+
+on:
+  schedule:
+    - cron: '17 21 * * *'   # 毎朝 6:17（日本時間）。予備。主には Claude が 6:52 に手で動かす
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ohagi-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 非公開の保管場所を取る
+        uses: actions/checkout@v4
+        with:
+          repository: k09876567890e-dot/meishiki-kanri-gas
+          ssh-key: ${{ secrets.OHAGI_DATA_DEPLOY_KEY }}
+          path: data
+          sparse-checkout: dashboard-data
+          persist-credentials: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: 数字を取る
+        env:
+          DASHBOARD_SYNC_URL: ${{ secrets.DASHBOARD_SYNC_URL }}
+          OUT_DIR: data/dashboard-data
+        run: node sync.mjs
+
+      - name: 変わっていれば非公開の保管場所に保存する
+        working-directory: data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dashboard-data/daily.json dashboard-data/posts.json dashboard-data/status.json dashboard-data/data.json
+          if git diff --cached --quiet; then
+            echo "変化なし"
+          else
+            git commit -q -m "毎朝の数字 $(TZ=Asia/Tokyo date +%Y-%m-%d)"
+            git push -q
+            echo "保存した"
+          fi
