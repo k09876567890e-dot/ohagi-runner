@@ -1,4 +1,4 @@
-# おはぎ婆の毎朝の数字を取り、非公開の保管場所 meishiki-kanri-gas に書く。
+# おはぎ婆の毎朝の数字を取り、非公開の保管場所 meishiki-kanri-gas に書く。けいがOKした下書きがあれば在庫に足す。
 # この保管場所は公開（GitHubの機械が無料で動くため）。数字は非公開側にだけ書き、記録には「成功／失敗」だけを出す。
 name: ohagi-sync
 
@@ -27,7 +27,9 @@ jobs:
           repository: k09876567890e-dot/meishiki-kanri-gas
           ssh-key: ${{ secrets.OHAGI_DATA_DEPLOY_KEY }}
           path: data
-          sparse-checkout: dashboard-data
+          sparse-checkout: |
+            dashboard-data
+            threads
           persist-credentials: true
 
       - uses: actions/setup-node@v4
@@ -40,12 +42,19 @@ jobs:
           OUT_DIR: data/dashboard-data
         run: node sync.mjs
 
+      - name: けいがOKした下書きを在庫に足す
+        env:
+          DASHBOARD_SYNC_URL: ${{ secrets.DASHBOARD_SYNC_URL }}
+          QUEUE_DIR: data/threads
+        run: node stock-add.mjs
+
       - name: 変わっていれば非公開の保管場所に保存する
         working-directory: data
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add dashboard-data/daily.json dashboard-data/posts.json dashboard-data/status.json dashboard-data/data.json
+          git add -A threads 2>/dev/null || true
           if git diff --cached --quiet; then
             echo "変化なし"
           else
